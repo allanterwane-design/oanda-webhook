@@ -1,0 +1,55 @@
+from flask import Flask, request, abort
+import os, json, requests
+
+app = Flask(__name__)
+
+OANDA_TOKEN    = os.environ["OANDA_TOKEN"]
+ACCOUNT_ID     = os.environ["OANDA_ACCOUNT_ID"]
+WEBHOOK_SECRET = os.environ["WEBHOOK_SECRET"]
+
+OANDA_BASE = "https://api-fxtrade.oanda.com/v3"
+
+def headers():
+    return {
+        "Authorization": f"Bearer " + OANDA_TOKEN,
+        "Content-Type": "application/json"
+    }
+
+@app.route("/webhook", methods=["POST"])
+def webhook():
+    data = request.get_json()
+
+    if data.get("secret") != WEBHOOK_SECRET:
+        abort(403)
+
+    action = data.get("action")
+    instrument = data.get("instrument")
+    units = int(data.get("units"))
+    sl = str(data.get("sl"))
+    tp = str(data.get("tp"))
+
+    signed_units = units if action == "BUY" else -units
+
+    order = {
+        "order": {
+            "type": "MARKET",
+            "instrument": instrument,
+            "units": str(signed_units),
+            "timeInForce": "FOK",
+            "positionFill": "DEFAULT",
+            "stopLossOnFill": {"price": sl},
+            "takeProfitOnFill": {"price": tp}
+        }
+    }
+
+    r = requests.post(
+        OANDA_BASE + "/accounts/" + ACCOUNT_ID + "/orders",
+        headers=headers(),
+        data=json.dumps(order)
+    )
+
+    return {"status": r.status_code, "response": r.json()}
+
+@app.route("/")
+def home():
+    return "OANDA Webhook Running"
